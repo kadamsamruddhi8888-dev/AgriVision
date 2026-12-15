@@ -5,11 +5,139 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
+import os
+import torch
+import torch.nn as nn
+import gdown
+from PIL import Image
+from torchvision import models
+from torchvision.models import ViT_B_16_Weights
+
 st.set_page_config(
     page_title="AgriVision | Smart Farming",
     page_icon="🌿",
     layout="wide"
 )
+
+# -------------------- AGRIVISION AI MODEL --------------------
+
+MODEL_PATH = "models/AgriVision_ViT_B16.pth"
+MODEL_FILE_ID = "1Gn_JKY1DMWkJE7JXJefNuY2FBrkjxjDf"
+
+@st.cache_resource
+def load_agrivision_model():
+
+    os.makedirs("models", exist_ok=True)
+
+    if not os.path.exists(MODEL_PATH):
+        with st.spinner("Downloading AgriVision AI model..."):
+            downloaded = gdown.download(
+                id=MODEL_FILE_ID,
+                output=MODEL_PATH,
+                quiet=False
+            )
+
+        if not downloaded or not os.path.exists(MODEL_PATH):
+            raise RuntimeError("Model download failed.")
+
+    checkpoint = torch.load(
+        MODEL_PATH,
+        map_location="cpu",
+        weights_only=True
+    )
+
+    class_names = checkpoint["class_names"]
+
+    model = models.vit_b_16(weights=None)
+
+    model.heads.head = nn.Linear(
+        model.heads.head.in_features,
+        len(class_names)
+    )
+
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.eval()
+
+    transform = ViT_B_16_Weights.IMAGENET1K_V1.transforms()
+
+    return model, class_names, transform
+
+
+def predict_leaf(image_bytes):
+
+    model, class_names, transform = load_agrivision_model()
+
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    image_tensor = transform(image).unsqueeze(0)
+
+    with torch.no_grad():
+        outputs = model(image_tensor)
+        probabilities = torch.softmax(outputs, dim=1)
+
+    confidence, predicted_index = torch.max(probabilities, dim=1)
+
+    predicted_class = class_names[predicted_index.item()]
+    confidence_score = confidence.item() * 100
+
+    return predicted_class, confidence_score
+# -------------------- AGRIVISION AI MODEL --------------------
+
+MODEL_PATH = "models/AgriVision_ViT_B16.pth"
+MODEL_FILE_ID = "1Gn_JKY1DMWkJE7JXJefNuY2FBrkjxjDf"
+
+@st.cache_resource
+def load_agrivision_model():
+
+    os.makedirs("models", exist_ok=True)
+
+    if not os.path.exists(MODEL_PATH):
+        with st.spinner("Downloading AgriVision AI model..."):
+            downloaded = gdown.download(
+                id=MODEL_FILE_ID,
+                output=MODEL_PATH,
+                quiet=False
+            )
+
+        if not downloaded or not os.path.exists(MODEL_PATH):
+            raise RuntimeError("Model download failed.")
+
+    checkpoint = torch.load(
+        MODEL_PATH,
+        map_location="cpu",
+        weights_only=True
+    )
+
+    class_names = checkpoint["class_names"]
+
+    model = models.vit_b_16(weights=None)
+    model.heads.head = nn.Linear(
+        model.heads.head.in_features,
+        len(class_names)
+    )
+
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.eval()
+
+    transform = ViT_B_16_Weights.IMAGENET1K_V1.transforms()
+
+    return model, class_names, transform
+
+def predict_leaf(image_bytes):
+    model, class_names, transform = load_agrivision_model()
+
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    image_tensor = transform(image).unsqueeze(0)
+
+    with torch.no_grad():
+        outputs = model(image_tensor)
+        probabilities = torch.softmax(outputs, dim=1)
+
+    confidence, predicted_index = torch.max(probabilities, dim=1)
+
+    predicted_class = class_names[predicted_index.item()]
+    confidence_score = confidence.item() * 100
+
+    return predicted_class, confidence_score
 
 # -------------------- THEME --------------------
 st.markdown("""
@@ -463,93 +591,121 @@ if page == "Home":
         show_weather(district)
 
 
-# -------------------- SCAN LEAF --------------------
+
 
 # -------------------- SCAN LEAF --------------------
 elif page == "Scan Leaf":
 
-    title("Scan Leaf", "Capture a leaf photo or upload one for AI screening")
+    title("Scan Leaf", "AI-powered plant disease detection")
 
     st.info(
-        "Both camera capture and photo upload are supported. "
-        "AI prediction will become available after a compatible trained "
-        "model is connected."
+        "Take a leaf photo using your camera or upload a photo "
+        "from your device."
     )
+
+    crop_options = {
+        "Apple": "Apple",
+        "Blueberry": "Blueberry",
+        "Cherry": "Cherry_(including_sour)",
+        "Corn": "Corn_(maize)",
+        "Grape": "Grape",
+        "Orange": "Orange",
+        "Peach": "Peach",
+        "Pepper": "Pepper,_bell",
+        "Potato": "Potato",
+        "Raspberry": "Raspberry",
+        "Soybean": "Soybean",
+        "Squash": "Squash",
+        "Strawberry": "Strawberry",
+        "Tomato": "Tomato"
+    }
 
     crop = st.selectbox(
         "Select your crop",
-        [
-            "Tomato", "Potato", "Rice", "Cotton",
-            "Soybean", "Grapes", "Onion", "Chilli",
-            "Maize", "Wheat"
-        ]
+        list(crop_options.keys())
     )
-
-    st.markdown("### Choose how to scan")
 
     camera_tab, upload_tab = st.tabs(
         ["📷 Take a photo", "🖼️ Upload a photo"]
     )
 
     with camera_tab:
-        st.markdown("**Capture a clear leaf photograph**")
-
-        camera_image = st.camera_input(
-            "Open camera and capture leaf",
-            key="leaf_camera"
-        )
+        camera_image = st.camera_input("Capture leaf photo")
 
     with upload_tab:
-        st.markdown("**Select a leaf photo from your device**")
-
         uploaded_image = st.file_uploader(
-            "Upload JPG, JPEG or PNG",
-            type=["jpg", "jpeg", "png"],
-            key="leaf_upload"
+            "Upload leaf photo",
+            type=["jpg", "jpeg", "png"]
         )
 
-    # Use whichever input the farmer provides
-    leaf_image = camera_image if camera_image is not None else uploaded_image
+    leaf_image = (
+        camera_image
+        if camera_image is not None
+        else uploaded_image
+    )
 
     if leaf_image is not None:
 
-        st.markdown("### Selected leaf image")
-
         st.image(
             leaf_image,
-            caption=f"Selected crop: {crop}",
+            caption="Selected leaf image",
             use_container_width=True
         )
 
-        st.success("Leaf image received successfully.")
+        if st.button("🔍 Analyse Leaf", type="primary"):
 
-        if st.button(
-            "🔍 Analyse Leaf",
-            use_container_width=True,
-            type="primary"
-        ):
+            try:
+                with st.spinner("AgriVision AI is analysing your leaf..."):
 
-            st.session_state["scan_image_bytes"] = leaf_image.getvalue()
-            st.session_state["scan_crop"] = crop
+                    predicted_class, confidence = predict_leaf(
+                        leaf_image.getvalue()
+                    )
 
-            st.warning(
-                "Image capture is working, but the trained AgriVision "
-                "AI model is not connected yet. No disease prediction "
-                "or confidence score has been generated."
-            )
+                predicted_crop, disease = predicted_class.split(
+                    "___", 1
+                )
 
-            st.caption(
-                "Next integration: image preprocessing → "
-                "Vision Transformer → ML classifier → prediction result."
-            )
+                if predicted_crop != crop_options[crop]:
+
+                    st.warning(
+                        f"The model detected {predicted_crop.replace('_', ' ')}, "
+                        f"but you selected {crop}. Please check your image "
+                        "and selected crop."
+                    )
+
+                else:
+                    disease_name = disease.replace("_", " ")
+
+                    st.success("Leaf analysis completed!")
+
+                    st.subheader("🌿 AI Prediction")
+
+                    st.write("**Crop:**", crop)
+                    st.write("**Detected condition:**", disease_name)
+
+                    st.metric(
+                        "Model confidence score",
+                        f"{confidence:.2f}%"
+                    )
+
+                    st.warning(
+                        "This is a preliminary AI screening result, "
+                        "not a confirmed diagnosis. Please verify with "
+                        "an agricultural expert."
+                    )
+
+                    st.session_state.records.append({
+                        "Crop": crop,
+                        "Condition": disease_name,
+                        "Model confidence": f"{confidence:.2f}%"
+                    })
+
+            except Exception as error:
+                st.error("AI analysis could not be completed.")
+                st.caption(str(error))
 
     else:
-        st.info(
-            "Please take a leaf photo using your camera "
-            "or upload an existing image to continue."
-        )
-
-
+        st.info("Please capture or upload a leaf photo.")
 # -------------------- CROP DOCTOR --------------------
 elif page == "Crop Doctor":
 
