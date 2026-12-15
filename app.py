@@ -464,68 +464,89 @@ if page == "Home":
 
 
 # -------------------- SCAN LEAF --------------------
+
+# -------------------- SCAN LEAF --------------------
 elif page == "Scan Leaf":
 
-    title("Scan Leaf", "AI-assisted preliminary screening workflow")
-    st.info(t["notice"])
+    title("Scan Leaf", "Capture a leaf photo or upload one for AI screening")
 
-    c1, c2 = st.columns([1, 1])
+    st.info(
+        "Both camera capture and photo upload are supported. "
+        "AI prediction will become available after a compatible trained "
+        "model is connected."
+    )
 
-    with c1:
-        crop = st.selectbox(
-            t["cropselect"],
-            [
-                "Tomato", "Potato", "Rice", "Cotton",
-                "Soybean", "Grapes", "Onion", "Chilli",
-                "Maize", "Wheat"
-            ]
+    crop = st.selectbox(
+        "Select your crop",
+        [
+            "Tomato", "Potato", "Rice", "Cotton",
+            "Soybean", "Grapes", "Onion", "Chilli",
+            "Maize", "Wheat"
+        ]
+    )
+
+    st.markdown("### Choose how to scan")
+
+    camera_tab, upload_tab = st.tabs(
+        ["📷 Take a photo", "🖼️ Upload a photo"]
+    )
+
+    with camera_tab:
+        st.markdown("**Capture a clear leaf photograph**")
+
+        camera_image = st.camera_input(
+            "Open camera and capture leaf",
+            key="leaf_camera"
         )
 
-        photo = st.file_uploader(
-            t["upload"],
-            type=["jpg", "jpeg", "png"]
+    with upload_tab:
+        st.markdown("**Select a leaf photo from your device**")
+
+        uploaded_image = st.file_uploader(
+            "Upload JPG, JPEG or PNG",
+            type=["jpg", "jpeg", "png"],
+            key="leaf_upload"
         )
 
-        camera = st.camera_input("Or take a photo")
-        img = photo or camera
+    # Use whichever input the farmer provides
+    leaf_image = camera_image if camera_image is not None else uploaded_image
 
-        if img:
-            st.image(
-                img,
-                caption="Uploaded leaf image",
-                use_container_width=True
+    if leaf_image is not None:
+
+        st.markdown("### Selected leaf image")
+
+        st.image(
+            leaf_image,
+            caption=f"Selected crop: {crop}",
+            use_container_width=True
+        )
+
+        st.success("Leaf image received successfully.")
+
+        if st.button(
+            "🔍 Analyse Leaf",
+            use_container_width=True,
+            type="primary"
+        ):
+
+            st.session_state["scan_image_bytes"] = leaf_image.getvalue()
+            st.session_state["scan_crop"] = crop
+
+            st.warning(
+                "Image capture is working, but the trained AgriVision "
+                "AI model is not connected yet. No disease prediction "
+                "or confidence score has been generated."
             )
 
-            if st.button(t["analyze"], use_container_width=True):
-                st.warning(
-                    "Image received. A trained AgriVision model is required "
-                    "before a disease label or confidence score can be generated."
-                )
+            st.caption(
+                "Next integration: image preprocessing → "
+                "Vision Transformer → ML classifier → prediction result."
+            )
 
-                st.session_state.records.append({
-                    "Date": str(date.today()),
-                    "Crop": crop,
-                    "Image": "Image submitted",
-                    "Result": "Pending model integration"
-                })
-
-    with c2:
-        st.subheader("What happens next?")
-
-        steps = [
-            "Image validation",
-            "Resize and preprocessing",
-            "Vision Transformer feature extraction",
-            "ML classifier",
-            "Result and confidence display"
-        ]
-
-        for n, step in enumerate(steps, 1):
-            st.markdown(f"**{n}. {step}**")
-
-        st.caption(
-            "Pipeline shown is the proposed workflow; model inference "
-            "is not active until compatible model files are supplied."
+    else:
+        st.info(
+            "Please take a leaf photo using your camera "
+            "or upload an existing image to continue."
         )
 
 
